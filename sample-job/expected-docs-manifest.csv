@@ -1,0 +1,12 @@
+make,model,tags,status,document_title,library_file,note
+Example Display Co.,ED-75C,DISP-01,found,ED-75C Spec Sheet,sample-oem-library/example-display-co/ED-75C/spec-sheet.md,
+Example Camera Co.,EC-PTZ20,CAM-01,found,EC-PTZ20 User Manual,sample-oem-library/example-camera-co/EC-PTZ20/user-manual.md,
+Example Video Co.,EV-SW4X2,SW-01,found,EV-SW4X2 User Manual,sample-oem-library/example-video-co/EV-SW4X2/user-manual.md,
+Example Video Co.,EV-CAST1,WP-01,missing,,,No official document in the library; request it
+Example Audio Co.,EA-CEIL4,MIC-01 / MIC-02,found,EA-CEIL4 Install Guide,sample-oem-library/example-audio-co/EA-CEIL4/install-guide.md,
+Example Audio Co.,EA-DSP8,DSP-01,found,EA-DSP8 User Manual,sample-oem-library/example-audio-co/EA-DSP8/user-manual.md,
+Example Audio Co.,EA-AMP2,AMP-01,missing,,,No official document in the library; request it
+Example Audio Co.,EA-CS6,SPK-01 to SPK-06,found,EA-CS6 Spec Sheet,sample-oem-library/example-audio-co/EA-CS6/spec-sheet.md,
+Example Control Co.,EXC-CORE,CTL-01,found,EXC-CORE Programming Guide,sample-oem-library/example-control-co/EXC-CORE/programming-guide.md,
+Example Control Co.,EXC-TP10,TP-01,missing,,,No official document in the library; request it
+Example Network Co.,EN-SW8P,NET-01,found,EN-SW8P Config Guide,sample-oem-library/example-network-co/EN-SW8P/config-guide.md,

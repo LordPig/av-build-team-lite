@@ -1,0 +1,9 @@
+make,model,document_type,title,file,pages,official_source
+Example Display Co.,ED-75C,spec sheet,ED-75C Spec Sheet,example-display-co/ED-75C/spec-sheet.md,2,example (demo)
+Example Camera Co.,EC-PTZ20,user manual,EC-PTZ20 User Manual,example-camera-co/EC-PTZ20/user-manual.md,14,example (demo)
+Example Video Co.,EV-SW4X2,user manual,EV-SW4X2 User Manual,example-video-co/EV-SW4X2/user-manual.md,9,example (demo)
+Example Audio Co.,EA-DSP8,user manual,EA-DSP8 User Manual,example-audio-co/EA-DSP8/user-manual.md,12,example (demo)
+Example Audio Co.,EA-CEIL4,install guide,EA-CEIL4 Install Guide,example-audio-co/EA-CEIL4/install-guide.md,3,example (demo)
+Example Audio Co.,EA-CS6,spec sheet,EA-CS6 Spec Sheet,example-audio-co/EA-CS6/spec-sheet.md,1,example (demo)
+Example Control Co.,EXC-CORE,programming guide,EXC-CORE Programming Guide,example-control-co/EXC-CORE/programming-guide.md,20,example (demo)
+Example Network Co.,EN-SW8P,config guide,EN-SW8P Config Guide,example-network-co/EN-SW8P/config-guide.md,11,example (demo)

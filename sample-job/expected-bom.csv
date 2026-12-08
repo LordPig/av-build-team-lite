@@ -1,0 +1,13 @@
+line,tag,category,description,make,model,quantity,room,provided_by,source_ref,docs_status,notes
+1,DISP-01,video,75-inch 4K commercial display,Example Display Co.,ED-75C,1,Sample Conference Room,Contractor,scope section 8 table row DISP-01; drawing EX-AV-01,found,
+2,CAM-01,video,PTZ camera,Example Camera Co.,EC-PTZ20,1,Sample Conference Room,Contractor,scope section 8 table row CAM-01; drawing EX-AV-01,found,
+3,SW-01,video,4x2 presentation switcher,Example Video Co.,EV-SW4X2,1,Sample Conference Room,Contractor,scope section 8 table row SW-01; drawing EX-AV-02,found,
+4,WP-01,video,Wireless presentation receiver,Example Video Co.,EV-CAST1,1,Sample Conference Room,Contractor,scope section 8 table row WP-01; drawing EX-AV-02,missing,
+5,MIC-01 / MIC-02,audio,Ceiling microphone array,Example Audio Co.,EA-CEIL4,2,Sample Conference Room,Contractor,scope section 8 table row MIC-01; drawing EX-AV-01,found,
+6,DSP-01,audio,DSP with AEC,Example Audio Co.,EA-DSP8,1,Sample Conference Room,Contractor,scope section 8 table row DSP-01; drawing EX-AV-02,found,
+7,AMP-01,audio,Two-channel amplifier,Example Audio Co.,EA-AMP2,1,Sample Conference Room,Contractor,scope section 8 table row AMP-01; drawing EX-AV-02,missing,
+8,SPK-01 to SPK-06,audio,Ceiling speaker,Example Audio Co.,EA-CS6,6,Sample Conference Room,Contractor,scope section 8 table row SPK-01; drawing EX-AV-01,found,
+9,CTL-01,control,Control processor,Example Control Co.,EXC-CORE,1,Sample Conference Room,Contractor,scope section 8 table row CTL-01; drawing EX-AV-02,found,
+10,TP-01,control,10-inch tabletop touch panel,Example Control Co.,EXC-TP10,1,Sample Conference Room,Contractor,scope section 8 table row TP-01; drawing EX-AV-01,missing,
+11,NET-01,network,8-port PoE network switch,Example Network Co.,EN-SW8P,1,Sample Conference Room,Contractor,scope section 8 table row NET-01; drawing EX-AV-02,found,
+12,TBD,video,Video-call computer,TBD,TBD,1,Sample Conference Room,Owner furnished,scope section 2,n/a,Not an AV-contractor item; listed so the signal flow is complete

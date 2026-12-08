@@ -1,0 +1,12 @@
+# Local secrets. Never commit.
+.env
+.env.*
+!.env.example
+
+# Generated demo output and Python caches
+out/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+venv/
