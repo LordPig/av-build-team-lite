@@ -14,8 +14,12 @@ venv/
 # Local scrubber state. Maps and reviews contain client strings.
 # Real drawings and scopes go in raw-local/ or jobs/, or stay outside this repo.
 # sample-job/raw/ is fictional demo data and stays tracked.
+# scrub-review.md is the local review the tool writes. The fictional demo
+# report sample-job/expected-scrubbed/expected-review.md is committed on
+# purpose; the ignore rule is the filename scrub-review.md, not every review.
 **/scrub-map.json
 **/scrub-review.md
+**/scrub-pages.json
 **/scrub-approved.json
 scrub-terms.local.txt
 raw-local/

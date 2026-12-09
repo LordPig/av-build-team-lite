@@ -1,6 +1,7 @@
 """Local scrubber checks. No API key and no network."""
 import json
 import os
+import shutil
 import stat
 import subprocess
 import sys
@@ -318,12 +319,13 @@ class PdfTests(unittest.TestCase):
     def test_ocr_text_is_scrubbed_and_missing_tools_are_flagged(self):
         with patch("scrub.shutil.which", return_value=None):
             pages = [{"text": "", "has_image": True}]
-            notes, status = scrub.apply_ocr(Path("drawing.pdf"), pages, "auto")
+            notes, status, findings = scrub.apply_ocr(Path("drawing.pdf"), pages, "auto")
         self.assertEqual(status, "not-installed")
         self.assertIn("not installed", notes[0])
+        self.assertTrue(any(item["kind"] == "image-only region" and item["unread"] for item in findings))
         with patch("scrub.run_ocr", return_value=("Email ada.sample@example.com", "ok", True)):
             pages = [{"text": "", "has_image": False}]
-            notes, status = scrub.apply_ocr(Path("drawing.pdf"), pages, "auto")
+            notes, status, findings = scrub.apply_ocr(Path("drawing.pdf"), pages, "auto")
         self.assertEqual(status, "used")
         self.assertIn("confidence is low", notes[0])
         cleaned, _ = scrub.scrub_text(pages[0]["text"])
@@ -354,7 +356,8 @@ class SampleAndIgnoreTests(unittest.TestCase):
             self.assertIn("Using terms file (8 terms).", proc.stderr)
             blob = proc.stdout + proc.stderr
             self.assertIn("Replacements: 35", proc.stdout)
-            self.assertIn("Unsure: 2", proc.stdout)
+            self.assertIn("Unsure: 1", proc.stdout)
+            self.assertIn("Pages not fully read: 1", proc.stdout)
             self.assertIn("Local model: off", proc.stdout)
             for original in originals_of(out / "scrub-map.json"):
                 self.assertNotIn(original, blob)
@@ -369,9 +372,14 @@ class SampleAndIgnoreTests(unittest.TestCase):
                 (out / "scrub-review.md").read_text(encoding="utf-8"),
                 (EXPECTED / "expected-review.md").read_text(encoding="utf-8"),
             )
-            for private in (out / "scrub-map.json", out / "scrub-review.md"):
+            for private in (out / "scrub-map.json", out / "scrub-review.md", out / "scrub-pages.json"):
                 mode = stat.S_IMODE(private.stat().st_mode)
                 self.assertEqual(mode, 0o600, private.name)
+            pages = json.loads((out / "scrub-pages.json").read_text(encoding="utf-8"))
+            self.assertEqual(pages["unread"], ["drawing-sample-conference-room.pdf:2"])
+            review = (out / "scrub-review.md").read_text(encoding="utf-8")
+            self.assertIn("| drawing-sample-conference-room.pdf | 1 | title block |", review)
+            self.assertIn("| drawing-sample-conference-room.pdf | 2 | image-only region |", review)
             bom = Path(tmp) / "bom.csv"
             intake = subprocess.run(
                 [sys.executable, str(TOOLS / "scope_to_bom.py"), str(out / "cleaned"), "-o", str(bom)],
@@ -420,10 +428,18 @@ class SampleAndIgnoreTests(unittest.TestCase):
             self.assertIn("EX-2026-0142", text)
             self.assertIn("$48,500.00", text)
             self.assertNotIn("CLIENT-A", text)
-            approve = run_scrub(["approve", str(out)])
+            refused = run_scrub(["approve", str(out)])
+            self.assertEqual(refused.returncode, 2, refused.stdout)
+            self.assertIn("drawing-sample-conference-room.pdf:2", refused.stderr)
+            self.assertNotIn("Example Holdings", refused.stdout + refused.stderr)
+            approve = run_scrub([
+                "approve", str(out),
+                "--acknowledge-pages", "drawing-sample-conference-room.pdf:2",
+            ])
             self.assertEqual(approve.returncode, 0, approve.stderr)
             marker = json.loads((out / "scrub-approved.json").read_text(encoding="utf-8"))
             self.assertNotIn("Example Holdings", json.dumps(marker))
+            self.assertIn("drawing-sample-conference-room.pdf:2", marker["acknowledged_pages"])
             check = run_scrub(["approve", str(out), "--check"])
             self.assertEqual(check.returncode, 0, check.stderr)
             (out / "cleaned" / "scope-sample-conference-room.md").write_text("changed\n", encoding="utf-8")
@@ -445,6 +461,8 @@ class SampleAndIgnoreTests(unittest.TestCase):
         self.assertTrue(ignored("nested/scrub-map.json"))
         self.assertTrue(ignored("nested/scrub-review.md"))
         self.assertTrue(ignored("nested/scrub-approved.json"))
+        self.assertTrue(ignored("nested/scrub-pages.json"))
+        self.assertFalse(ignored("sample-job/expected-scrubbed/expected-review.md"))
         self.assertTrue(ignored("scrub-terms.local.txt"))
         self.assertFalse(ignored("sample-job/raw/scope-sample-conference-room.md"))
         self.assertFalse(ignored("sample-job/raw/drawing-sample-conference-room.pdf"))
@@ -453,6 +471,60 @@ class SampleAndIgnoreTests(unittest.TestCase):
         self.assertFalse(list(ROOT.joinpath("sample-job").rglob("scrub-map.json")))
         self.assertEqual(scrub.MAP_NAME, "scrub-map.json")
         self.assertEqual(scrub.REVIEW_NAME, "scrub-review.md")
+
+    def test_text_only_file_approves_without_a_page_flag(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "notes.md"
+            src.write_text("The rack is in the closet.\n", encoding="utf-8")
+            out = Path(tmp) / "out"
+            proc = run_scrub(["scrub", str(src), "-o", str(out), "--no-terms", "--no-ocr"])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Pages not fully read: 0", proc.stdout)
+            approve = run_scrub(["approve", str(out)])
+            self.assertEqual(approve.returncode, 0, approve.stderr)
+
+
+class OcrScanTests(unittest.TestCase):
+    def test_raster_scan_scrubs_title_block_and_still_flags_logo_and_stamp(self):
+        if not (shutil.which("tesseract") and shutil.which("pdftoppm")):
+            self.skipTest("tesseract and poppler are not installed")
+        pdf = ROOT / "sample-job" / "ocr-scan" / "drawing-scan-sample-conference-room.pdf"
+        pages = scrub.builtin_pdf_pages(pdf.read_bytes())
+        self.assertEqual(pages[0]["text"].strip(), "")
+        widths = [image["width"] for image in pages[0]["images"]]
+        self.assertTrue(any(width >= 600 for width in widths))
+        self.assertGreaterEqual(sum(1 for width in widths if 24 <= width < 600), 2)
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "scrubbed"
+            proc = run_scrub([
+                "scrub", str(pdf), "-o", str(out),
+                "--terms", "sample-job/raw/terms.txt",
+            ])
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+            self.assertIn("Pages not fully read: 1", proc.stdout)
+            cleaned = (out / "cleaned" / pdf.with_suffix(".md").name).read_text(encoding="utf-8")
+            for caught in (
+                "Example Holdings", "North Sample Tower", "123 Sample St",
+                "Casey Example", "EX-2026-0142", "jordan.example@", "555-0100",
+            ):
+                self.assertNotIn(caught, cleaned)
+            for stand_in in ("CLIENT-A", "SITE-1", "ADDRESS-1", "PERSON-1", "JOB-1", "PHONE-1", "EMAIL-1"):
+                self.assertIn(stand_in, cleaned)
+            # The logo and stamp are pictures. OCR did not return their words.
+            self.assertNotIn("EXAMPLE LOGO", cleaned)
+            self.assertNotIn("SAMPLE STAMP", cleaned)
+            review = (out / "scrub-review.md").read_text(encoding="utf-8")
+            for kind in ("image-only region", "logo", "stamp", "title block"):
+                self.assertIn(f"| {pdf.name} | 1 | {kind} |", review)
+            refused = run_scrub(["approve", str(out)])
+            self.assertEqual(refused.returncode, 2)
+            self.assertIn(f"{pdf.name}:1", refused.stderr)
+            self.assertNotIn("Example Holdings", refused.stdout + refused.stderr)
+            approved = run_scrub([
+                "approve", str(out),
+                "--acknowledge-pages", f"{pdf.name}:1",
+            ])
+            self.assertEqual(approved.returncode, 0, approved.stderr)
 
 
 if __name__ == "__main__":

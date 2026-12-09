@@ -26,15 +26,14 @@ VERIFIED (drawing notes, sheet EX-AV-02).
 **A (device detail):** No manual for EV-CAST1 is in the library, so nothing can
 be cited about its settings.
 GUESS: it behaves like other wireless presentation receivers and outputs HDMI.
-Every guess names its basis (manufacturer docs, standards bodies, etc.), and with no source it says "no source, training only". Check: get the EV-CAST1
-quick start guide from the manufacturer.
+no source, training only. Check: get the EV-CAST1 quick start guide from the manufacturer.
 
 ## Q6. Is the amplifier 70V capable?
 **A:** The drawing notes say AMP-01 feeds SPK-01 to SPK-06 on a 70V speaker line
 (drawing notes, sheet EX-AV-02), and the ceiling speaker supports 70V/100V
 (VERIFIED, EA-CS6 Spec Sheet, page 1).
 No amplifier manual is in the library.
-GUESS: the amplifier supports 70V output. Every guess names its basis (manufacturer docs, standards bodies, etc.), and with no source it says "no source, training only". Check: get the EA-AMP2 spec sheet.
+GUESS: the amplifier supports 70V output. Basis: drawing notes sheet EX-AV-02 (AMP-01 feeds a 70V speaker line) and the EA-CS6 Spec Sheet, page 1 (the speaker is 70V/100V). The EA-AMP2 manual is not in the library, so this is not verified for the amplifier. Check: get the EA-AMP2 spec sheet.
 
 ## Q7 (asked of a master advisor). What is IGMP snooping for?
 **A (Network Engineer, shared advisor):** IGMP snooping lets a switch forward

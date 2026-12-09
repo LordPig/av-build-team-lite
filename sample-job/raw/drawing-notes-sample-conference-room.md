@@ -1,7 +1,8 @@
 # Drawing notes: Sample Conference Room (EXAMPLE DATA)
 
 > EXAMPLE DATA. A text stand-in for a CAD drawing set, with a fictional title
-> block added so the scrubber demo has something to remove. Sheet names below
+> block added so the scrubber demo has fictional details to try to replace.
+> A person still has to review the result. Sheet names below
 > are invented. A real intake would read a PDF and fall back to OCR for pages
 > with little text.
 

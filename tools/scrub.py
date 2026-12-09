@@ -1,5 +1,9 @@
 #!/usr/bin/env python3
-"""Scrub client details out of a scope or a drawing before any cloud tool sees it.
+"""Help remove client details from a scope or a drawing before any cloud tool sees it.
+
+This does not catch everything. A person has to review the cleaned copy and the
+review, then approve it. Pages that were not fully read (a scan, a logo, a
+stamp) stay unapproved until that person names each page.
 
 Offline by default. No API key and no network. Pattern rules and an optional
 local terms file do the work. A local model is optional and is refused unless
@@ -44,6 +48,9 @@ from pathlib import Path
 MAP_NAME = "scrub-map.json"
 REVIEW_NAME = "scrub-review.md"
 APPROVAL_NAME = "scrub-approved.json"
+PAGES_NAME = "scrub-pages.json"
+MIN_MARK_PX = 24
+LARGE_IMAGE_PX = 600
 MAX_INPUT_BYTES = 50 * 1024 * 1024
 MIN_TERM = 3
 MIN_PAGE_TEXT = 15
@@ -164,6 +171,10 @@ UNSURE_LINE_RE = re.compile(
     r"(?i)\b(?:logos?|letterheads?|watermarks?|seals?|stamps?|"
     r"handwritten|handwriting|signatures?|initials)\b"
 )
+TITLE_BLOCK_RE = re.compile(
+    r"(?i)(?:title\s+block|drawn\s+by|job\s+no\.?|project\s+no\.?|\bclient\s*:|\bsite\s*:)"
+)
+PAGE_KIND_ORDER = ("image-only region", "logo", "stamp", "title block")
 SUFFIX_RE = re.compile(
     r"(?i)\s+(?:L\.L\.C\.|LLC|Inc\.?|Incorporated|Corp\.?|Corporation|"
     r"Ltd\.?|Limited|LLP|PLC|Holdings)$"
@@ -730,30 +741,56 @@ def restore_text(text, entries):
     return text
 
 
-def render_review(entries, unsure, file_count, model_status, ocr_status):
+def render_review(entries, unsure, file_count, model_status, ocr_status, findings):
     replacement_count = sum(entry["count"] for entry in entries)
+    unread = unread_page_keys(findings)
     lines = [
         "# Scrub review (local only)",
         "",
-        "This file lists original client strings so a person can check the redaction.",
+        "This file lists what the scrubber found and what it did not fully read.",
+        "It helps remove client details. It does not remove everything.",
         "Keep it on this machine. Do not commit it. Do not send it to a cloud model.",
         "Do not paste it into chat.",
         "",
-        "Auto-redaction misses things. Logos, stamps, handwriting, and names that are",
-        "not in the terms list and not next to a label can pass through. Review every",
-        "cleaned file before approving it. Your employer's rules still apply.",
+        "A person has to review every cleaned file and every page below before",
+        "approving. Names that are not in the terms list and not next to a label",
+        "can pass through. Your employer's rules still apply.",
         "",
         f"Local model: {model_status}",
         f"OCR: {ocr_status}",
         f"Files: {file_count}",
         f"Replacements: {replacement_count}",
         f"Unsure: {len(unsure)}",
+        f"Pages not fully read: {len(unread)}",
+        "",
+        "## Pages",
+        "",
+        "Image-only regions, logos, stamps, and title blocks, with page numbers.",
+        "A page that was not fully read blocks approve until it is acknowledged.",
+        "",
+        "| File | Page | Kind | Status | Detail |",
+        "| --- | --- | --- | --- | --- |",
+    ]
+    if findings:
+        ordered = sorted(
+            findings,
+            key=lambda item: (item["file"], item["page"], PAGE_KIND_ORDER.index(item["kind"])),
+        )
+        for finding in ordered:
+            status = "not fully read" if finding["unread"] else "listed"
+            detail = finding["detail"].replace("|", "\\|")
+            lines.append(
+                f"| {finding['file']} | {finding['page']} | {finding['kind']} | {status} | {detail} |"
+            )
+    else:
+        lines.append("| | | | | No PDF pages. This does not mean the text is complete. |")
+    lines.extend([
         "",
         "## Replacements",
         "",
         "| Stand-in | Category | Count | Originals | Files |",
         "| --- | --- | --- | --- | --- |",
-    ]
+    ])
     if entries:
         for entry in entries:
             originals = "; ".join(item.replace("|", "\\|").replace("\n", " ") for item in entry["originals"])
@@ -774,12 +811,25 @@ def render_review(entries, unsure, file_count, model_status, ocr_status):
         "",
         "## Next",
         "",
-        "Read the files in `cleaned/`. Then, from the repo root:",
+        "Read the files in `cleaned/` and the pages above. A person has to do this.",
+        "The scrubber only helps remove client details; it does not remove everything.",
         "",
         "```",
         "python3 tools/scrub.py approve OUTPUT_DIR",
         "```",
         "",
+    ])
+    if unread:
+        flags = " ".join(f"--acknowledge-pages {key}" for key in unread)
+        lines.extend([
+            "approve refuses until each page that was not fully read is named:",
+            "",
+            "```",
+            f"python3 tools/scrub.py approve OUTPUT_DIR {flags}",
+            "```",
+            "",
+        ])
+    lines.extend([
         "Point intake at `OUTPUT_DIR/cleaned` only. Restore a later answer locally with:",
         "",
         "```",
@@ -992,14 +1042,35 @@ def _content_refs(page_dict):
     return [int(num) for num in re.findall(rb"(\d+)\s+\d+\s+R", match.group(1))]
 
 
-def _page_has_image(page_dict, objs):
+def _pdf_number(dict_bytes, name):
+    match = re.search(rb"/" + name + rb"\s+(\d+)\b", dict_bytes)
+    return int(match.group(1)) if match else 0
+
+
+def _page_images(page_dict, objs):
+    """Image XObjects on a page, in object-reference order. Width and height
+    are in pixels. A 1x1 placeholder is kept so a blank image is visible, but
+    marks smaller than MIN_MARK_PX are not called a logo or a stamp."""
+    images = []
+    seen = set()
     if re.search(rb"/Subtype\s*/Image\b", page_dict):
-        return True
+        images.append({
+            "width": _pdf_number(page_dict, b"Width"),
+            "height": _pdf_number(page_dict, b"Height"),
+        })
     for ref in re.findall(rb"(\d+)\s+\d+\s+R", page_dict):
-        obj = objs.get(int(ref))
-        if obj and re.search(rb"/Subtype\s*/Image\b", obj["dict"]):
-            return True
-    return False
+        number = int(ref)
+        if number in seen:
+            continue
+        obj = objs.get(number)
+        if not obj or not re.search(rb"/Subtype\s*/Image\b", obj["dict"]):
+            continue
+        seen.add(number)
+        images.append({
+            "width": _pdf_number(obj["dict"], b"Width"),
+            "height": _pdf_number(obj["dict"], b"Height"),
+        })
+    return images
 
 
 def _walk_pages(objs):
@@ -1055,9 +1126,12 @@ def builtin_pdf_pages(data):
         text = "\n".join(chunk for chunk in chunks if chunk).strip()
         if text and not _printable_enough(text):
             text = ""
+        images = _page_images(obj["dict"], objs)
         pages.append({
             "text": text,
-            "has_image": _page_has_image(obj["dict"], objs),
+            "embedded_text": text,
+            "has_image": bool(images),
+            "images": images,
         })
     return pages
 
@@ -1081,7 +1155,12 @@ def pdftotext_pages(path):
     for part in parts:
         if part == "" and pages:
             continue
-        pages.append({"text": part.strip(), "has_image": False})
+        pages.append({
+            "text": part.strip(),
+            "embedded_text": part.strip(),
+            "has_image": False,
+            "images": [],
+        })
     return pages or None
 
 
@@ -1106,7 +1185,12 @@ def pypdf_pages(path):
                 has_image = bool(list(getattr(page, "images", []) or []))
             except Exception:
                 has_image = False
-            pages.append({"text": text.strip(), "has_image": has_image})
+            pages.append({
+                "text": text.strip(),
+                "embedded_text": text.strip(),
+                "has_image": has_image,
+                "images": [{"width": 1, "height": 1}] if has_image else [],
+            })
         return pages
     except EncryptedPdfError:
         raise
@@ -1126,6 +1210,10 @@ def extract_pdf_pages(path):
             if len(alt) == len(builtin):
                 for got, base in zip(alt, builtin):
                     got["has_image"] = bool(got.get("has_image") or base.get("has_image"))
+                    if not got.get("images"):
+                        got["images"] = list(base.get("images") or [])
+                    if "embedded_text" not in got:
+                        got["embedded_text"] = base.get("embedded_text") or ""
             return alt
     return builtin or [{"text": "", "has_image": False}]
 
@@ -1188,45 +1276,103 @@ def run_ocr(path, page_number):
         return "", "failed", False
 
 
+def _image_only_detail(mode, outcome, low):
+    if low:
+        return (
+            "No embedded text. OCR confidence is low. Handwriting or a stamp "
+            "may have been misread."
+        )
+    if mode == "off":
+        return (
+            "No embedded text. OCR was not run. Logos, stamps, and handwriting "
+            "in the image were not read."
+        )
+    phrase = ocr_status_phrase(mode, outcome)
+    if outcome == "ok":
+        return "No embedded text. OCR returned text; images on this page were not interpreted."
+    return "No embedded text. " + phrase + " Logos, stamps, and handwriting on this page were not read."
+
+
+def _findings_for_page(page_number, page, mode, outcome, low):
+    """Structured notes for one PDF page. Details do not include client strings."""
+    embedded = (page.get("embedded_text") or "").strip()
+    final = (page.get("text") or "").strip()
+    images = list(page.get("images") or [])
+    if not images and page.get("has_image"):
+        images = [{"width": 1, "height": 1}]
+    large = [
+        image for image in images
+        if image["width"] >= LARGE_IMAGE_PX or image["height"] >= LARGE_IMAGE_PX
+    ]
+    marks = [
+        image for image in images
+        if image not in large and image["width"] >= MIN_MARK_PX and image["height"] >= MIN_MARK_PX
+    ]
+    findings = []
+    if len(embedded) < MIN_PAGE_TEXT or large:
+        findings.append({
+            "page": page_number,
+            "kind": "image-only region",
+            "unread": True,
+            "detail": _image_only_detail(mode, outcome, low),
+        })
+    if marks:
+        findings.append({
+            "page": page_number,
+            "kind": "logo",
+            "unread": True,
+            "detail": "Small embedded image was not interpreted (possible logo).",
+        })
+    if len(marks) >= 2:
+        findings.append({
+            "page": page_number,
+            "kind": "stamp",
+            "unread": True,
+            "detail": "Small embedded image was not interpreted (possible stamp or seal).",
+        })
+    if TITLE_BLOCK_RE.search(embedded):
+        findings.append({
+            "page": page_number,
+            "kind": "title block",
+            "unread": False,
+            "detail": "Title-block labels were found in embedded text.",
+        })
+    elif TITLE_BLOCK_RE.search(final):
+        findings.append({
+            "page": page_number,
+            "kind": "title block",
+            "unread": False,
+            "detail": "Title-block labels were found in OCR text. The picture of the title block was not kept.",
+        })
+    findings.sort(key=lambda item: PAGE_KIND_ORDER.index(item["kind"]))
+    return findings
+
+
 def apply_ocr(path, pages, mode):
-    """Fill short pages from local OCR. Return (notes, status)."""
+    """Fill short pages from local OCR. Return (notes, status, findings)."""
     notes = []
+    findings = []
     status = "n/a"
     saw_short = False
     outcomes = []
     for index, page in enumerate(pages, start=1):
-        text = (page.get("text") or "").strip()
-        if len(text) >= MIN_PAGE_TEXT:
-            if page.get("has_image"):
-                notes.append(
-                    f"page {index}: embedded image was not interpreted "
-                    "(possible logo, stamp, or seal)"
-                )
-            continue
-        saw_short = True
+        if "embedded_text" not in page:
+            page["embedded_text"] = page.get("text") or ""
+        embedded = (page.get("embedded_text") or "").strip()
         outcome = "skipped"
         low = False
-        if mode == "auto":
-            ocr_text, outcome, low = run_ocr(path, index)
-            if ocr_text and outcome == "ok":
-                page["text"] = ocr_text
-                if low:
-                    notes.append(
-                        f"page {index}: OCR confidence is low. Handwriting or a stamp "
-                        "may have been misread."
-                    )
-        outcomes.append(outcome)
-        if len((page.get("text") or "").strip()) >= MIN_PAGE_TEXT:
-            continue
-        if page.get("has_image"):
-            image_bit = "embedded image, no text. "
-        else:
-            image_bit = "no embedded text. "
-        phrase = ocr_status_phrase(mode, outcome if mode == "auto" else "skipped")
-        notes.append(
-            f"page {index}: {image_bit}{phrase} "
-            "Logos, stamps, seals, and handwriting on this page were not read."
-        )
+        if len(embedded) < MIN_PAGE_TEXT:
+            saw_short = True
+            if mode == "auto":
+                ocr_text, outcome, low = run_ocr(path, index)
+                if ocr_text and outcome == "ok":
+                    page["text"] = ocr_text
+            outcomes.append(outcome)
+        page_findings = _findings_for_page(index, page, mode, outcome, low)
+        findings.extend(page_findings)
+        for finding in page_findings:
+            if finding["unread"]:
+                notes.append(f"page {finding['page']}: {finding['kind']}. {finding['detail']}")
     if not saw_short:
         status = "not-needed"
     elif mode == "off":
@@ -1239,7 +1385,18 @@ def apply_ocr(path, pages, mode):
         status = "failed"
     else:
         status = "empty"
-    return notes, status
+    return notes, status, findings
+
+
+def unread_page_keys(findings):
+    keys = []
+    for finding in findings:
+        if not finding.get("unread"):
+            continue
+        key = f"{finding['file']}:{finding['page']}"
+        if key not in keys:
+            keys.append(key)
+    return keys
 
 
 def pdf_to_markdown(filename, pages):
@@ -1342,16 +1499,17 @@ def resolve_terms_path(inputs, terms_arg, no_terms):
 def load_documents(files, ocr_mode):
     docs = []
     unsure = []
+    findings = []
     ocr_states = []
     for path, rel in files:
         if path.stat().st_size > MAX_INPUT_BYTES:
             raise InputError("an input file is larger than 50 MB")
         if path.suffix.lower() in PDF_EXT:
             pages = extract_pdf_pages(path)
-            notes, status = apply_ocr(path, pages, ocr_mode)
+            _notes, status, page_findings = apply_ocr(path, pages, ocr_mode)
             ocr_states.append(status)
-            for note in notes:
-                unsure.append(f"{path.name} {note}")
+            for finding in page_findings:
+                findings.append({**finding, "file": path.name})
             text = pdf_to_markdown(path.name, pages)
             docs.append({
                 "rel": str(Path(rel).with_suffix(".md").as_posix()),
@@ -1387,7 +1545,7 @@ def load_documents(files, ocr_mode):
         ocr_status = "empty"
     else:
         ocr_status = "not-needed"
-    return docs, unsure, ocr_status
+    return docs, unsure, ocr_status, findings
 
 
 def _model_url(base):
@@ -1537,7 +1695,7 @@ def cmd_scrub(args):
         terms_path = resolve_terms_path(args.inputs, args.terms, args.no_terms)
         terms = load_terms(terms_path) if terms_path else []
         files = collect_inputs(args.inputs, args.output)
-        docs, unsure, ocr_status = load_documents(files, "off" if args.no_ocr else "auto")
+        docs, unsure, ocr_status, findings = load_documents(files, "off" if args.no_ocr else "auto")
     except EncryptedPdfError:
         print("Encrypted PDF. Decrypt it on this machine and run the scrubber again.", file=sys.stderr)
         return 2
@@ -1587,9 +1745,23 @@ def cmd_scrub(args):
     }
     write_private(out / MAP_NAME, json.dumps(payload, indent=2, ensure_ascii=False) + "\n")
     review = render_review(
-        entries, unsure, len(cleaned), model_status, _ocr_review_label(ocr_status),
+        entries, unsure, len(cleaned), model_status, _ocr_review_label(ocr_status), findings,
     )
     write_private(out / REVIEW_NAME, review)
+    unread = unread_page_keys(findings)
+    write_private(out / PAGES_NAME, json.dumps({
+        "version": 1,
+        "unread": unread,
+        "pages": [
+            {
+                "file": finding["file"],
+                "page": finding["page"],
+                "kind": finding["kind"],
+                "unread": finding["unread"],
+            }
+            for finding in findings
+        ],
+    }, indent=2) + "\n")
     if ocr_status == "not-installed":
         print(
             "A PDF page had no embedded text. Local OCR is not installed. "
@@ -1600,7 +1772,8 @@ def cmd_scrub(args):
     replacement_count = sum(entry["count"] for entry in entries)
     print(
         f"Scrubbed {len(cleaned)} files. Replacements: {replacement_count}. "
-        f"Unsure: {len(unsure)}. Local model: {model_status}."
+        f"Unsure: {len(unsure)}. Pages not fully read: {len(unread)}. "
+        f"Local model: {model_status}."
     )
     print(f"Cleaned copy: {cleaned_dir}")
     print(f"Review (local, do not commit): {out / REVIEW_NAME}")
@@ -1623,6 +1796,39 @@ def _cleaned_digest(cleaned_dir):
     return digest.hexdigest(), names
 
 
+def parse_acknowledged_pages(values):
+    keys = []
+    for value in values or []:
+        for part in str(value).split(","):
+            part = part.strip()
+            if not part:
+                continue
+            if not re.fullmatch(r".+:\d+", part):
+                raise InputError("acknowledge a page as FILE:PAGE")
+            if part not in keys:
+                keys.append(part)
+    return keys
+
+
+def _load_unread_pages(root):
+    path = Path(root) / PAGES_NAME
+    if not path.is_file():
+        raise InputError("page list is missing; run scrub again")
+    try:
+        payload = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise InputError("page list could not be read") from exc
+    unread = payload.get("unread") if isinstance(payload, dict) else None
+    if not isinstance(unread, list) or not all(isinstance(item, str) for item in unread):
+        raise InputError("page list could not be read")
+    return unread
+
+
+def _missing_acks(unread, acknowledged):
+    acked = set(acknowledged)
+    return [key for key in unread if key not in acked]
+
+
 def cmd_approve(args):
     root = Path(args.directory)
     cleaned = root / "cleaned"
@@ -1633,6 +1839,13 @@ def cmd_approve(args):
     if not names:
         print("No cleaned files to approve.", file=sys.stderr)
         return 2
+    try:
+        unread = _load_unread_pages(root)
+        acknowledged = parse_acknowledged_pages(args.acknowledge_pages)
+    except InputError as exc:
+        print(str(exc), file=sys.stderr)
+        return 2
+    missing = _missing_acks(unread, acknowledged)
     marker = root / APPROVAL_NAME
     if args.check:
         if not marker.is_file():
@@ -1643,20 +1856,41 @@ def cmd_approve(args):
         except (OSError, json.JSONDecodeError):
             print("Approval marker could not be read.", file=sys.stderr)
             return 2
-        if saved.get("cleaned_sha256") != digest or saved.get("files") != names:
+        saved_acks = saved.get("acknowledged_pages") or []
+        if (
+            saved.get("cleaned_sha256") != digest
+            or saved.get("files") != names
+            or _missing_acks(unread, saved_acks)
+        ):
             print("Approval is stale. The cleaned files changed after approval.", file=sys.stderr)
             return 2
         print("Approval matches the cleaned copy.")
         return 0
+    if missing:
+        print("Refusing approval. These pages were not fully read:", file=sys.stderr)
+        for key in missing:
+            print(f"  {key}", file=sys.stderr)
+        print(
+            "Review them, then acknowledge each page:",
+            file=sys.stderr,
+        )
+        print(
+            "  python3 tools/scrub.py approve OUTPUT --acknowledge-pages FILE:PAGE",
+            file=sys.stderr,
+        )
+        return 2
     payload = {
         "version": 1,
         "approved_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
         "cleaned_sha256": digest,
         "files": names,
-        "note": "Local approval. Intake should read only the cleaned directory.",
+        "acknowledged_pages": acknowledged,
+        "note": "Local approval. Intake should read only the cleaned directory. This is not a guarantee that every client detail was removed.",
     }
     write_private(marker, json.dumps(payload, indent=2) + "\n")
     print(f"Approved {len(names)} cleaned files.")
+    if acknowledged:
+        print(f"Acknowledged {len(acknowledged)} page(s) that were not fully read.")
     print(f"Intake should read only: {cleaned}")
     return 0
 
@@ -1713,6 +1947,12 @@ def build_parser():
     approve = sub.add_parser("approve", help="record that a person reviewed the cleaned copy")
     approve.add_argument("directory", help="scrub output directory")
     approve.add_argument("--check", action="store_true", help="exit 2 if the marker is missing or stale")
+    approve.add_argument(
+        "--acknowledge-pages",
+        action="append",
+        default=[],
+        help="page that was not fully read, as FILE:PAGE (repeat for each page)",
+    )
     approve.set_defaults(func=cmd_approve)
     return parser
 

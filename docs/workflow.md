@@ -8,12 +8,12 @@ This page is the overview. The shared job rules, the master advisor prompt, and 
 
 ## Step 0: Scrub client data on your machine (before intake)
 
-Do this before a cloud model, a bot, or a synced job folder sees a drawing or a scope. `tools/scrub.py` runs on the owner's machine. The default path is offline: no API key and no network. A local model is optional and is refused unless the URL is a loopback address (`localhost`, `127.0.0.0/8`, or `::1`). Redirects and proxy settings are not followed.
+Do this before a cloud model, a bot, or a synced job folder sees a drawing or a scope. `tools/scrub.py` runs on the owner's machine and helps remove client details. It does not remove everything. A person has to review the result. The default path is offline: no API key and no network. A local model is optional and is refused unless the URL is a loopback address (`localhost`, `127.0.0.0/8`, or `::1`). Redirects and proxy settings are not followed.
 
 1. Keep raw drawing PDFs and the scope outside this repo, or in `raw-local/` or `jobs/` (both gitignored).
 2. Run the scrubber. It writes a cleaned copy, a review, and a restore map. The map and the review list the original strings, are mode `0600`, and are gitignored by name (`scrub-map.json`, `scrub-review.md`). They are not printed.
-3. A person reads the review and every cleaned file. Automatic redaction misses unlabeled names, logos, stamps, and handwriting.
-4. Approve with `tools/scrub.py approve`. If the cleaned files change later, `approve --check` fails until they are approved again.
+3. A person reads the review and every cleaned file. The review lists image-only regions, logos, stamps, and title blocks with page numbers. Automatic redaction misses unlabeled names, logos, stamps, and handwriting.
+4. Approve with `tools/scrub.py approve`. If a page was not fully read, approve refuses until that page is named with `--acknowledge-pages FILE:PAGE`. If the cleaned files change later, `approve --check` fails until they are approved again.
 5. Copy only `cleaned/` into the job folder (`01-intake/scope/` and `01-intake/cad/`). Leave the raw files, the map, and the review on this machine.
 6. Intake and every later step use that cleaned copy only.
 
@@ -25,11 +25,14 @@ On the fictional sample (`--no-ocr` keeps the checked output stable; omit it whe
 
 ```bash
 python3 tools/scrub.py scrub sample-job/raw -o out/scrubbed --no-ocr
-python3 tools/scrub.py approve out/scrubbed
+python3 tools/scrub.py approve out/scrubbed \
+  --acknowledge-pages drawing-sample-conference-room.pdf:2
 python3 tools/scope_to_bom.py out/scrubbed/cleaned -o out/bom.csv
 ```
 
-That intake still writes 12 BOM lines. The cleaned files and the fictional review are `sample-job/expected-scrubbed/`. Stand-ins look like `CLIENT-A`, `SITE-1`, `PERSON-1`, `ADDRESS-1`, `JOB-1`, and `PRICE-REDACTED`. The same original always gets the same stand-in. `Example Holdings` and `Example Holdings LLC` share `CLIENT-A`. Every dollar amount becomes `PRICE-REDACTED`, and restore will not guess which amount to put back when more than one was hidden.
+Page 2 of that sample PDF is an image and has no embedded text, so it has to be named. A separate scanned page, with a fake logo and a fake stamp and no embedded text, is `sample-job/ocr-scan/drawing-scan-sample-conference-room.pdf`. OCR can read the title block on that page and still miss the logo and the stamp. Those pages stay unapproved until they are named.
+
+That intake still writes 12 BOM lines. The cleaned files and the fictional review are `sample-job/expected-scrubbed/`. Stand-ins for details the tool found look like `CLIENT-A`, `SITE-1`, `PERSON-1`, `ADDRESS-1`, `JOB-1`, and `PRICE-REDACTED`. The same original always gets the same stand-in. `Example Holdings` and `Example Holdings LLC` share `CLIENT-A`. Every dollar amount becomes `PRICE-REDACTED`, and restore will not guess which amount to put back when more than one was hidden.
 
 To put names back into a later answer, on this machine:
 
@@ -37,7 +40,7 @@ To put names back into a later answer, on this machine:
 python3 tools/scrub.py restore answer.md --map out/scrubbed/scrub-map.json -o out/answer-restored.md
 ```
 
-Limits: auto-redaction can miss things. Human review is required. The owner's employer rules still apply. This tool does not replace them, and it cannot stop someone from uploading the raw file anyway.
+Limits: the scrubber helps remove client details and can miss things. It does not clear every client detail. Human review is required, including an explicit acknowledgement of every page that was not fully read. The owner's employer rules still apply. This tool does not replace them, and it cannot stop someone from uploading the raw file anyway.
 
 ## Step 1: Setup (Setup Bot)
 

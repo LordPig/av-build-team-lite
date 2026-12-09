@@ -1,18 +1,30 @@
 # Scrub review (local only)
 
-This file lists original client strings so a person can check the redaction.
+This file lists what the scrubber found and what it did not fully read.
+It helps remove client details. It does not remove everything.
 Keep it on this machine. Do not commit it. Do not send it to a cloud model.
 Do not paste it into chat.
 
-Auto-redaction misses things. Logos, stamps, handwriting, and names that are
-not in the terms list and not next to a label can pass through. Review every
-cleaned file before approving it. Your employer's rules still apply.
+A person has to review every cleaned file and every page below before
+approving. Names that are not in the terms list and not next to a label
+can pass through. Your employer's rules still apply.
 
 Local model: off
 OCR: not-run
 Files: 3
 Replacements: 35
-Unsure: 2
+Unsure: 1
+Pages not fully read: 1
+
+## Pages
+
+Image-only regions, logos, stamps, and title blocks, with page numbers.
+A page that was not fully read blocks approve until it is acknowledged.
+
+| File | Page | Kind | Status | Detail |
+| --- | --- | --- | --- | --- |
+| drawing-sample-conference-room.pdf | 1 | title block | listed | Title-block labels were found in embedded text. |
+| drawing-sample-conference-room.pdf | 2 | image-only region | not fully read | No embedded text. OCR was not run. Logos, stamps, and handwriting in the image were not read. |
 
 ## Replacements
 
@@ -36,15 +48,21 @@ Unsure: 2
 
 ## Unsure
 
-- drawing-notes-sample-conference-room.md line 56: possible logo, stamp, seal, signature, or handwriting; not read
-- drawing-sample-conference-room.pdf page 2: embedded image, no text. OCR was not run. Logos, stamps, seals, and handwriting on this page were not read.
+- drawing-notes-sample-conference-room.md line 57: possible logo, stamp, seal, signature, or handwriting; not read
 
 ## Next
 
-Read the files in `cleaned/`. Then, from the repo root:
+Read the files in `cleaned/` and the pages above. A person has to do this.
+The scrubber only helps remove client details; it does not remove everything.
 
 ```
 python3 tools/scrub.py approve OUTPUT_DIR
+```
+
+approve refuses until each page that was not fully read is named:
+
+```
+python3 tools/scrub.py approve OUTPUT_DIR --acknowledge-pages drawing-sample-conference-room.pdf:2
 ```
 
 Point intake at `OUTPUT_DIR/cleaned` only. Restore a later answer locally with:

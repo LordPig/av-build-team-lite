@@ -1,4 +1,4 @@
-# av-build-team
+# av-build-team-lite
 
 A trimmed demo of a bot workflow that takes an AV job from a drawing or a scope to a bill of materials, then to official manufacturer manuals, then to answers that cite those manuals.
 
@@ -43,15 +43,16 @@ Mock mode reads the equipment-schedule table, adds the drawing sheet to each `so
 
 The scripts stop at the BOM and the docs manifest. Open questions, signal-flow notes, and cited answers are the bots' work. Compare a bot's run of this sample with `sample-job/expected-open-questions.md`, `sample-job/expected-signal-flow-notes.md`, and `sample-job/expected-qa.md`.
 
-Local scrub, then the same intake. Run this before any cloud model sees a job file. On the fictional raw sample it still ends at 12 BOM lines. `--no-ocr` keeps the checked output stable; omit it when Tesseract and Poppler are installed so scanned pages are read locally.
+Local scrub, then the same intake. The scrubber helps remove client details. It does not remove everything, so a person reviews the copy before intake. On the fictional raw sample it still ends at 12 BOM lines. Page 2 of the sample drawing PDF is an image with no text, so approve names that page. `--no-ocr` keeps the checked output stable; omit it when Tesseract and Poppler are installed so a scanned page can be read locally.
 
 ```bash
 python3 tools/scrub.py scrub sample-job/raw -o out/scrubbed --no-ocr
-python3 tools/scrub.py approve out/scrubbed
+python3 tools/scrub.py approve out/scrubbed \
+  --acknowledge-pages drawing-sample-conference-room.pdf:2
 python3 tools/scope_to_bom.py out/scrubbed/cleaned -o out/bom.csv
 ```
 
-The three files in `out/scrubbed/cleaned/` match the cleaned files in `sample-job/expected-scrubbed/` (stand-ins such as `CLIENT-A` and `PRICE-REDACTED`). The review and the restore map stay in `out/`, which is gitignored. Details, optional PDF tools, and limits are in the privacy section below and in `docs/workflow.md`.
+The three files in `out/scrubbed/cleaned/` match the cleaned files in `sample-job/expected-scrubbed/` (stand-ins such as `CLIENT-A` and `PRICE-REDACTED` for details the tool found). The review and the restore map stay in `out/`, which is gitignored. A scanned page with a fake logo and stamp is `sample-job/ocr-scan/`. Details and limits are in the privacy section below and in `docs/workflow.md`.
 
 ## How the bots hand off work
 
@@ -159,11 +160,11 @@ docs/rules.md            stub plus the client-data rule; the full rules are not 
 
 This repository is the workflow demo. It holds short role descriptions, an invented sample job, and invented manual excerpts. Do not add a real client, job, company, person, email, phone, address, account, machine name, cloud-folder link, price, or real equipment list to the templates or the sample library.
 
-Real drawings and scopes are client data. Scrub them on the owner's always-on machine before any cloud model (Grok, Claude, or anything else) sees them, have a person approve the cleaned copy, and send only that copy downstream.
+Real drawings and scopes are client data. On the owner's always-on machine, run the scrubber before any cloud model (Grok, Claude, or anything else) sees a file. It helps remove client details. It does not remove everything. A person reviews the cleaned copy and the review, acknowledges any page that was not fully read, and only then sends that copy downstream.
 
 ```bash
 python3 tools/scrub.py scrub RAW_DIR -o out/scrubbed --no-ocr
-python3 tools/scrub.py approve out/scrubbed
+python3 tools/scrub.py approve out/scrubbed --acknowledge-pages FILE:PAGE
 python3 tools/scope_to_bom.py out/scrubbed/cleaned -o out/bom.csv
 ```
 
@@ -171,12 +172,12 @@ Drop `--no-ocr` to OCR scanned pages when `tesseract` and `pdftoppm` are install
 
 A `terms.txt` next to the raw files is picked up automatically. Put real names in `scrub-terms.local.txt` (gitignored), one category and one term per line: `client`, `site`, `person`, `address`, `phone`, `email`, `price`, `job`, `project`. An optional local model speaks only to a loopback Ollama-compatible URL (`--local-llm http://127.0.0.1:11434`). Any other host is refused, and redirects are not followed.
 
-The cleaned files use stable stand-ins (`CLIENT-A`, `SITE-1`, `PERSON-1`, `ADDRESS-1`, `PHONE-1`, `EMAIL-1`, `JOB-1`, `PROJECT-1`, `PRICE-REDACTED`). `scrub-map.json` restores them later, locally. `scrub-review.md` lists every replacement and anything the tool could not read (image-only pages, logos, stamps, handwriting). Both files are mode `0600`, gitignored, and never printed in full. Raw inputs under `jobs/` and `raw-local/` are gitignored too. The fictional demo under `sample-job/raw/` is example data and stays in the repo.
+Where the tool finds a detail, the cleaned files use a stable stand-in (`CLIENT-A`, `SITE-1`, `PERSON-1`, `ADDRESS-1`, `PHONE-1`, `EMAIL-1`, `JOB-1`, `PROJECT-1`, `PRICE-REDACTED`). `scrub-map.json` can put those back later, locally. `scrub-review.md` lists every replacement and, with page numbers, image-only regions, logos, stamps, and title blocks. `approve` refuses while any of those pages was not fully read, until you pass `--acknowledge-pages FILE:PAGE` for each one. The map, the review, and `scrub-pages.json` are mode `0600`, gitignored, and never printed in full. Raw inputs under `jobs/` and `raw-local/` are gitignored too. The fictional demo under `sample-job/raw/` and `sample-job/ocr-scan/` is example data and stays in the repo. `sample-job/expected-scrubbed/expected-review.md` is the fictional review and is committed on purpose; a real review is named `scrub-review.md`.
 
 Limits:
 
-- Auto-redaction misses things. A name that is not in the terms list and not next to a label can pass through. Logos, stamps, and handwriting often never become text.
-- Human review of the cleaned copy and the review file is required before approval. Approval is a local marker, not a guarantee.
+- This helps remove client details. It does not clear every client detail. A name that is not in the terms list and not next to a label can pass through. Logos, stamps, and handwriting often never become text. On the fictional scan, OCR read the title block and missed the words in the logo and the stamp.
+- Human review of the cleaned copy and the review file is required before approval. Approval is a local acknowledgement, not a guarantee.
 - Every distinct dollar amount is written as `PRICE-REDACTED`. If more than one amount was hidden, restore leaves that token in place rather than guess.
 - A local model can be wrong. Its hits are used only when the text really appears in the file, and a person still has to check them.
 - Employer rules still apply. This tool does not replace them.
