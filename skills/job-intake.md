@@ -1,3 +1,3 @@
 # Skill: AV job intake
 
-Turns drawing files and a scope into a bill of materials, a room list, and signal-flow notes. The procedure is not included in this demo.
+Turns the cleaned drawing files and scope into a bill of materials, a room list, and signal-flow notes. The raw files are scrubbed locally before this step. The procedure is not included in this demo.

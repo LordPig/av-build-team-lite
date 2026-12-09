@@ -11,6 +11,9 @@ added with make and model TBD.
 On sample-job/ that is 12 lines: the 11 schedule rows, plus the owner-furnished
 video-call computer. docs_status stays "not requested" until docs_lookup.py.
 
+Give this script the cleaned copy from tools/scrub.py, after a person has
+approved it. This script does not redact client names, and it does not OCR a PDF.
+
 Live mode (--live) sends the scope to an OpenAI-compatible chat API. It reads
 LLM_API_KEY, and optionally LLM_API_BASE and LLM_MODEL, from the environment
 only. If no key is set, or the request fails, it falls back to mock mode. The

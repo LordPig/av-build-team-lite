@@ -6,7 +6,7 @@ Job bots stay in that job's folder. Shared advisors (Audio, Video, Network, Prog
 
 Every guess names its basis (manufacturer docs, standards bodies, etc.), and with no source it says "no source, training only." `sample-job/` and `sample-oem-library/` are invented example data ("Example ... Co."), not a client, a site, or a real equipment list.
 
-This copy keeps the framework, two mock tools, one fictional sample job, and the sample OEM library that job needs. The shared job rules, the master advisor prompt, the detailed bot instructions, and the skill procedures are short stubs. They are not the working text.
+This copy keeps the framework, two mock tools, a local client-data scrubber, one fictional sample job, and the sample OEM library that job needs. The shared job rules, the master advisor prompt, the detailed bot instructions, and the skill procedures are short stubs. They are not the working text.
 
 ## Demo
 
@@ -43,14 +43,27 @@ Mock mode reads the equipment-schedule table, adds the drawing sheet to each `so
 
 The scripts stop at the BOM and the docs manifest. Open questions, signal-flow notes, and cited answers are the bots' work. Compare a bot's run of this sample with `sample-job/expected-open-questions.md`, `sample-job/expected-signal-flow-notes.md`, and `sample-job/expected-qa.md`.
 
+Local scrub, then the same intake. Run this before any cloud model sees a job file. On the fictional raw sample it still ends at 12 BOM lines. `--no-ocr` keeps the checked output stable; omit it when Tesseract and Poppler are installed so scanned pages are read locally.
+
+```bash
+python3 tools/scrub.py scrub sample-job/raw -o out/scrubbed --no-ocr
+python3 tools/scrub.py approve out/scrubbed
+python3 tools/scope_to_bom.py out/scrubbed/cleaned -o out/bom.csv
+```
+
+The three files in `out/scrubbed/cleaned/` match the cleaned files in `sample-job/expected-scrubbed/` (stand-ins such as `CLIENT-A` and `PRICE-REDACTED`). The review and the restore map stay in `out/`, which is gitignored. Details, optional PDF tools, and limits are in the privacy section below and in `docs/workflow.md`.
+
 ## How the bots hand off work
 
-The user starts a job with the Setup Bot, then loads a drawing or a scope into that job's folder. Job Intake writes the BOM and hands the gear to Warehouse, the makes and models to Job Docs, and the paths to Audio Flow and Video Flow. Job Docs asks the shared OEM Docs library for official manuals, files them on the job, and tells the coordinator what is missing. The coordinator answers the user from the job files, with citations. Dotted arrows are optional questions to the shared advisors. Those advisors do not keep the job afterward.
+The user scrubs drawings and the scope on their own machine, reviews the cleaned copy, and only then loads that copy. The Setup Bot starts the job folder. Job Intake writes the BOM from the cleaned files and hands the gear to Warehouse, the makes and models to Job Docs, and the paths to Audio Flow and Video Flow. Job Docs asks the shared OEM Docs library for official manuals, files them on the job, and tells the coordinator what is missing. The coordinator answers the user from the job files, with citations. Dotted arrows are optional questions to the shared advisors. Those advisors do not keep the job afterward.
 
 ```mermaid
 flowchart TD
-  U[User] -->|new job| S[Setup Bot]
-  S -->|creates| JF[(Job folder)]
+  U[User] -->|raw drawing or scope| SCR[Local scrubber]
+  SCR -->|human reviews and approves| U
+  U -->|cleaned copy only| JF[(Job folder)]
+  U -->|new job| S[Setup Bot]
+  S -->|creates| JF
   S -->|creates team| JC[Job Coordinator]
   S --> JI[Job Intake]
   S --> JD[Job Docs]
@@ -58,7 +71,6 @@ flowchart TD
   S --> AF[Audio Flow]
   S --> VF[Video Flow]
 
-  U -->|loads drawing or scope| JF
   JF --> JI
   JI -->|BOM + rooms + open questions| JW
   JI -->|makes and models on BOM| JD
@@ -104,7 +116,7 @@ The step-by-step overview, including BOM columns and the job-folder tree, is `do
 
 ## Job isolation
 
-One job, one folder, one team. A job bot reads that job's files and facts. A master advisor sees only the job facts the asking bot puts in the question, answers, and keeps nothing. Scopes, pricing, and client information stay in the job folder.
+One job, one folder, one team. A job bot reads that job's files and facts. A master advisor sees only the job facts the asking bot puts in the question, answers, and keeps nothing. The job folder gets the cleaned copy only. Raw files, the restore map, and the scrub review stay on the owner's machine.
 
 ## Shape of a real install
 
@@ -112,8 +124,8 @@ The prompts and procedures for standing this up are not in this demo. The shape 
 
 1. Create the five specialty advisors and OEM Docs once. Leave their job memory off. Point OEM Docs at a library whose `index.csv` uses the columns in `sample-oem-library/README.md`. Store official manufacturer documents there, and keep scopes and client files out.
 2. For each new job, the Setup Bot creates `<job-code>/` and the job bots. A small service job uses one Service bot in place of the six job bots. The shared advisors stay shared.
-3. Load that job's drawings and scope, build the BOM, then ask that job's Docs bot for manuals for the makes and models on the BOM.
-4. When you run a real job, put its files in that job's folder. Leave real names, prices, and gear lists out of `bots/`, `skills/`, and the OEM Docs library.
+3. Scrub that job's drawings and scope on your machine, review the cleaned copy, and load only that copy. Build the BOM, then ask that job's Docs bot for manuals for the makes and models on the BOM.
+4. When you run a real job, put its cleaned files in that job's folder. Leave real names, prices, and gear lists out of `bots/`, `skills/`, and the OEM Docs library. Keep the raw files and the restore map off the repo.
 
 ## Live mode
 
@@ -135,17 +147,45 @@ LICENSE
 .env.example
 bots/                    one-paragraph role descriptions; rules and master prompts are stubs
 skills/                  stubs only; procedures are not included
-sample-job/              EXAMPLE DATA: scope, drawing notes, expected outputs
+sample-job/              EXAMPLE DATA: clean scope, fictional raw files, expected scrub and BOM
 sample-oem-library/      EXAMPLE DATA: invented manual excerpts and index.csv
-tools/                   scope_to_bom.py, docs_lookup.py
+tools/                   scope_to_bom.py, docs_lookup.py, scrub.py
 tests/                   python3 -m unittest discover -s tests
-docs/workflow.md         high-level workflow and the BOM schema
-docs/rules.md            stub; the full rules are not included
+docs/workflow.md         high-level workflow and the BOM schema; scrub is step 0
+docs/rules.md            stub plus the client-data rule; the full rules are not included
 ```
 
 ## Privacy
 
 This repository is the workflow demo. It holds short role descriptions, an invented sample job, and invented manual excerpts. Do not add a real client, job, company, person, email, phone, address, account, machine name, cloud-folder link, price, or real equipment list to the templates or the sample library.
+
+Real drawings and scopes are client data. Scrub them on the owner's always-on machine before any cloud model (Grok, Claude, or anything else) sees them, have a person approve the cleaned copy, and send only that copy downstream.
+
+```bash
+python3 tools/scrub.py scrub RAW_DIR -o out/scrubbed --no-ocr
+python3 tools/scrub.py approve out/scrubbed
+python3 tools/scope_to_bom.py out/scrubbed/cleaned -o out/bom.csv
+```
+
+Drop `--no-ocr` to OCR scanned pages when `tesseract` and `pdftoppm` are installed. Embedded PDF text also works with `pdftotext` (poppler) or `pypdf` if the built-in reader cannot decode the file. The Markdown path needs none of those. The tool does not install them and does not contact a package server.
+
+A `terms.txt` next to the raw files is picked up automatically. Put real names in `scrub-terms.local.txt` (gitignored), one category and one term per line: `client`, `site`, `person`, `address`, `phone`, `email`, `price`, `job`, `project`. An optional local model speaks only to a loopback Ollama-compatible URL (`--local-llm http://127.0.0.1:11434`). Any other host is refused, and redirects are not followed.
+
+The cleaned files use stable stand-ins (`CLIENT-A`, `SITE-1`, `PERSON-1`, `ADDRESS-1`, `PHONE-1`, `EMAIL-1`, `JOB-1`, `PROJECT-1`, `PRICE-REDACTED`). `scrub-map.json` restores them later, locally. `scrub-review.md` lists every replacement and anything the tool could not read (image-only pages, logos, stamps, handwriting). Both files are mode `0600`, gitignored, and never printed in full. Raw inputs under `jobs/` and `raw-local/` are gitignored too. The fictional demo under `sample-job/raw/` is example data and stays in the repo.
+
+Limits:
+
+- Auto-redaction misses things. A name that is not in the terms list and not next to a label can pass through. Logos, stamps, and handwriting often never become text.
+- Human review of the cleaned copy and the review file is required before approval. Approval is a local marker, not a guarantee.
+- Every distinct dollar amount is written as `PRICE-REDACTED`. If more than one amount was hidden, restore leaves that token in place rather than guess.
+- A local model can be wrong. Its hits are used only when the text really appears in the file, and a person still has to check them.
+- Employer rules still apply. This tool does not replace them.
+
+To put stand-ins back into an answer on this machine:
+
+```bash
+python3 tools/scrub.py restore answer.md --map out/scrubbed/scrub-map.json -o out/answer-restored.md
+```
 
 ## License
 

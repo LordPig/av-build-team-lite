@@ -1,0 +1,16 @@
+# EXAMPLE DATA. Fictional terms for the raw sample job.
+# On a real job, copy this format to scrub-terms.local.txt (gitignored)
+# and list real client names there. Do not commit that file.
+#
+# One category and one term per line. Categories:
+# client, site, person, address, phone, email, price, job, project
+# A term must be at least 3 characters. Longer terms win over shorter ones.
+
+client    Example Holdings LLC
+client    Example Holdings
+client    Bright Sample
+site      North Sample Tower
+project   North Sample Tower AV Refresh
+person    Jordan Example
+person    Avery Sample
+person    Casey Example

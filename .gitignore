@@ -10,3 +10,13 @@ __pycache__/
 .pytest_cache/
 .venv/
 venv/
+
+# Local scrubber state. Maps and reviews contain client strings.
+# Real drawings and scopes go in raw-local/ or jobs/, or stay outside this repo.
+# sample-job/raw/ is fictional demo data and stays tracked.
+**/scrub-map.json
+**/scrub-review.md
+**/scrub-approved.json
+scrub-terms.local.txt
+raw-local/
+jobs/
